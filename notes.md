@@ -34,3 +34,18 @@ getcwd returns path of current working directory
 lwd is last working directory
 
 could think abt make it nicer with space, max prompt len - 7 then
+
+TASK 4:
+
+output of first cmd is input of second cmd with pipes
+
+use connect pipes to define input output and put them in child functions
+
+break used instead of return in a 'for' loop in a function
+
+fd creates an array of integers with fd[0] = read address, fd[1] = write address
+fd stores pointers to file descriptor tables:
+0: STDIN
+1: STDOUT
+2: STDERR
+3 onwards: free slots for other input/output (could be files)

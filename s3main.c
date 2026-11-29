@@ -14,8 +14,14 @@ int main(int argc, char *argv[]){
     ///The first element of the array is the command name.
     char *args[MAX_ARGS];
 
+    ///an array that stores commands if pipes used
+    char *commands[MAX_CMDS];
+
     ///Stores the number of arguments
     int argsc;
+
+    ///Stores the number of commands
+    int cmdsc;
 
     while (1) {
 
@@ -24,6 +30,11 @@ int main(int argc, char *argv[]){
         if(is_cd(line)){///Implement this function
             parse_command(line, args, &argsc);
             run_cd(args, argsc, lwd); ///Implement this function
+        }
+        else if(command_with_pipes(line)){
+            cmdsc = split_pipe(line, commands);
+            launch_program_with_pipes(commands, cmdsc);
+            ///reaping in launch program
         }
         else if(command_with_redirection(line)){
             ///Command with redirection

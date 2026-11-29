@@ -55,8 +55,7 @@ void parse_command(char line[], char *args[], int *argsc)
 }
 
 ///Launch related functions
-void child(char *args[], int argsc)
-{
+void child(char *args[], int argsc){
     execvp(args[ARG_PROGNAME], args);
 
     ///error if execvp doesnt execute, with exit out of shell
@@ -268,4 +267,128 @@ void run_cd(char *args[], int argsc, char lwd[]){
     }
 
     strcpy(lwd, cwd);
+}
+
+int command_with_pipes(char line[]){
+    char *check = strchr(line, '|');
+    if(check == NULL) return 0;
+    else return 1;
+}
+
+int split_pipe(char line[], char *commands[]){
+    int cmdsc = 0;
+    char *token = strtok(line, "|");
+    
+    while (token != NULL && cmdsc < MAX_CMDS - 1)
+    {
+        commands[cmdsc++] = token;
+        token = strtok(NULL, "|");
+    }
+    
+    commands[cmdsc] = NULL; ///array must be null terminated
+    return cmdsc;
+}
+
+void connect_pipes(int read_in, int *next_pipe){
+    ///STEP 1: first command in pipe, use STDIN (default)
+    ///else read pipe input from read_in (which is fd[0] of prev arg)
+    if (read_in != -1) {
+        if (dup2(read_in, STDIN_FILENO) == -1){
+            perror("error executing dup2 for read end of pipe"); 
+            exit(1);
+        }
+        close(read_in);
+    }
+
+    ///STEP 2: if last command in pipe, use STDOUT default
+    ///else write to next arg in pipe i.e. read end of next pipe
+    if (next_pipe != NULL) {                   
+        if (dup2(next_pipe[1], STDOUT_FILENO) == -1){
+            perror("error executing dup2 for write end of pipe");
+            exit(1);
+        }
+        close(next_pipe[0]);
+        close(next_pipe[1]);
+    }
+}
+
+void launch_program_with_pipes(char *commands[], int cmdsc){
+    int read_in = -1;
+    int fd[2];
+    int argsc;
+    char *args[MAX_ARGS];
+    int end = 0; ///check if last command in pipeline
+    for(int i = 0; i < cmdsc; i++){
+        parse_command(commands[i], args, &argsc);
+        if(argsc == 0){
+            perror("empty command in pipeline");
+            break;
+        }
+        if(i == cmdsc - 1){ ///Last cmd in array is NULL
+            end = 1;
+        }
+
+        if(!end && (pipe(fd) == -1)){
+            perror("error creating pipe");
+            break;
+        }
+
+        pid_t rc = fork();
+        if(rc < 0){
+            perror("error forking child in pipeline");
+            break;
+        }
+        else if(rc == 0){
+            if(end){
+                connect_pipes(read_in, NULL);
+            }
+            else{
+                connect_pipes(read_in, fd);
+            }
+
+            ///CHILD PROCESS cannot directly use launch functions
+            ///to prevent forking again and wasting memory
+            ///NOTE: if both redirection and pipe present,
+            ///Redirection overrides pipelining
+
+            int pos = find_redirector_index(args, argsc);
+            if (pos == -1) {
+                child(args, argsc);                         // plain command
+            }
+            else {
+                if (pos + 1 >= argsc) {
+                    perror("no filename supplied");
+                    exit(1);                                // we're in the child: exit, not return
+                }
+                char *op = args[pos];
+                char *filename = args[pos + 1];
+                args[pos] = NULL;
+                int op_out = !strcmp(op, ">>");
+
+                if (strcmp(op, "<") == 0)
+                    child_with_input_redirected(args, pos, filename);
+                else
+                    child_with_output_redirected(args, pos, filename, op_out);
+            }
+        }
+        
+        if(read_in != -1){
+            close(read_in); ///free up file descriptor slot
+            ///if is important because there is no slot at -1
+        }
+
+        ///update read_in and free up fd space as parent doesn't write
+        if(!end){
+            close(fd[1]);
+            read_in = fd[0];
+        }
+    }
+
+    if(read_in != -1){
+        close(read_in); ///if child process is killed by user action
+    }
+
+    for(int i = 0; i < cmdsc; i++){
+        reap();
+    }
 }

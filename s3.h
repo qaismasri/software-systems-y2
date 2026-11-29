@@ -15,6 +15,7 @@
 #define MAX_LINE 1024
 #define MAX_ARGS 128
 #define MAX_PROMPT_LEN 256
+#define MAX_CMDS 32
 
 ///Enum for readable argument indices (use where required)
 enum ArgIndex
@@ -59,4 +60,10 @@ void child_with_input_redirected(char *args[], int argsc, char *filename);
 void init_lwd(char lwd[]);
 int  is_cd(char line[]);
 void run_cd(char *args[], int argsc, char lwd[]);
+
+///pipe functions
+int command_with_pipes(char line[]);
+int split_pipe(char line[], char *commands[]);
+void connect_pipes(int read_in, int *next_pipe);
+void launch_program_with_pipes(char *commands[], int cmdsc);
 #endif
