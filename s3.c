@@ -92,7 +92,7 @@ void launch_program(char *args[], int argsc)
 
     if(rc < 0){
         perror("forking child failed");
-        exit(1);
+        return;
     }
     else if(rc == 0){
         child(args, argsc);
@@ -413,11 +413,16 @@ int split_batches(char line[], char *commands[]){
     return cmdsc;
 }
 
-void launch_program_batched(char *commands[], int cmdsc){
+void launch_program_batched(char *commands[], int cmdsc, char lwd[]){
     int argsc;
     char *args[MAX_ARGS];
-    char lwd[MAX_PROMPT_LEN-6];
     for(int i = 0; i < cmdsc; i++){
+        ///splitting produces " cd" instead of "cd"
+        ///this failed is_cd
+        ///using the while loop skips the space
+        while (*commands[i] == ' '){
+            commands[i]++;
+        }
         if(is_cd(commands[i])){
             parse_command(commands[i], args, &argsc);
             run_cd(args, argsc, lwd);
@@ -428,12 +433,13 @@ void launch_program_batched(char *commands[], int cmdsc){
             launch_program_with_pipes(pipe_commands, pipesc);
         }
         else {
-            parse_command(commands[i], args, &argsc);
             if(command_with_redirection(commands[i])){
+                parse_command(commands[i], args, &argsc);
                 launch_program_with_redirection(args, argsc);
                 reap();
             }
             else{
+                parse_command(commands[i], args, &argsc);
                 launch_program(args, argsc);
                 reap();
             }

@@ -42,6 +42,8 @@ output of first cmd is input of second cmd with pipes
 use connect pipes to define input output and put them in child functions
 
 break used instead of return in a 'for' loop in a function
+return used in function
+exit used in parent of shell main
 
 fd creates an array of integers with fd[0] = read address, fd[1] = write address
 fd stores pointers to file descriptor tables:

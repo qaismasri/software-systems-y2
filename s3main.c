@@ -30,8 +30,8 @@ int main(int argc, char *argv[]){
         read_command_line(line, lwd); ///Notice the additional parameter (required for prompt construction)
 
         if(is_batched_commands(line)){
-            int cmdsc = split_batches(line, commands);
-            launch_program_batched(commands, cmdsc);
+            cmdsc = split_batches(line, commands);
+            launch_program_batched(commands, cmdsc, lwd);
         }
         else if(is_cd(line)){///Implement this function
             parse_command(line, args, &argsc);
