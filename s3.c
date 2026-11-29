@@ -392,3 +392,51 @@ void launch_program_with_pipes(char *commands[], int cmdsc){
         reap();
     }
 }
+
+int is_batched_commands(char line[]){
+    char *check = strchr(line, ';');
+    if(check == NULL) return 0;
+    else return 1;
+}
+
+int split_batches(char line[], char *commands[]){
+    int cmdsc = 0;
+    char *token = strtok(line, ";");
+    
+    while (token != NULL && cmdsc < MAX_CMDS - 1)
+    {
+        commands[cmdsc++] = token;
+        token = strtok(NULL, ";");
+    }
+    
+    commands[cmdsc] = NULL; ///array must be null terminated
+    return cmdsc;
+}
+
+void launch_program_batched(char *commands[], int cmdsc){
+    int argsc;
+    char *args[MAX_ARGS];
+    char lwd[MAX_PROMPT_LEN-6];
+    for(int i = 0; i < cmdsc; i++){
+        if(is_cd(commands[i])){
+            parse_command(commands[i], args, &argsc);
+            run_cd(args, argsc, lwd);
+        }
+        else if(command_with_pipes(commands[i])){
+            char *pipe_commands[MAX_CMDS];
+            int pipesc = split_pipe(commands[i], pipe_commands);
+            launch_program_with_pipes(pipe_commands, pipesc);
+        }
+        else {
+            parse_command(commands[i], args, &argsc);
+            if(command_with_redirection(commands[i])){
+                launch_program_with_redirection(args, argsc);
+                reap();
+            }
+            else{
+                launch_program(args, argsc);
+                reap();
+            }
+        }
+    }
+}

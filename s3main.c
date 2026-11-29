@@ -14,20 +14,26 @@ int main(int argc, char *argv[]){
     ///The first element of the array is the command name.
     char *args[MAX_ARGS];
 
-    ///an array that stores commands if pipes used
+    ///an array that stores commands if pipes or batches used
+    ///if both used, batch function creates another array for pipe commands
     char *commands[MAX_CMDS];
 
     ///Stores the number of arguments
     int argsc;
 
-    ///Stores the number of commands
+    ///Stores the number of commands in batch or pipe
+    ///if both used, batch uses another int for pipe commands no
     int cmdsc;
 
     while (1) {
 
         read_command_line(line, lwd); ///Notice the additional parameter (required for prompt construction)
 
-        if(is_cd(line)){///Implement this function
+        if(is_batched_commands(line)){
+            int cmdsc = split_batches(line, commands);
+            launch_program_batched(commands, cmdsc);
+        }
+        else if(is_cd(line)){///Implement this function
             parse_command(line, args, &argsc);
             run_cd(args, argsc, lwd); ///Implement this function
         }

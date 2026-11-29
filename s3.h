@@ -66,4 +66,9 @@ int command_with_pipes(char line[]);
 int split_pipe(char line[], char *commands[]);
 void connect_pipes(int read_in, int *next_pipe);
 void launch_program_with_pipes(char *commands[], int cmdsc);
+
+///batched commands functions
+int is_batched_commands(char line[]);
+int split_batches(char line[], char *commands[]);
+void launch_program_batched(char *commands[], int cmdsc);
 #endif
