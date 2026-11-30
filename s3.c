@@ -436,6 +436,9 @@ int split_batches(char line[], char *commands[]){
 void run_line(char line[], char lwd[]){
     char *commands[MAX_CMDS];
     int cmdsc = split_batches(line, commands);
+    if (cmdsc == -1){
+        return;
+    }
     launch_program_batched(commands, cmdsc, lwd);
 }
 
@@ -444,8 +447,12 @@ int is_subshell(char piece[]){
     while(*piece == ' '){
         piece++;
     }
-    if(piece[0] != '(') return 0;
-    else return 1;
+    if(piece[0] != '('){
+        return 0;
+    }
+    else{
+        return 1;
+    }
 }
 
 int split(char line[], char separator, char *pieces[]){
@@ -467,20 +474,32 @@ int split(char line[], char separator, char *pieces[]){
         }
     }
 
+    if (bracket != 0) {
+        perror("brackets not closed");
+        return -1;
+    }
+
     pieces[piecesc] = NULL;
     return piecesc;
 }
 
 char *open_subshell(char piece[]){
+    int bracket = 1;
     while(*piece == ' '){
         piece++;
     }
     piece++; ///OMIT '('
 
     for (int i = 0; piece[i] != '\0'; i++) {
+        if(piece[i] == '('){
+            bracket++;
+        }
         if (piece[i] == ')') {
-            piece[i] = '\0';
-            break;
+            bracket--;
+            if(bracket == 0){
+                piece[i] = '\0';
+                break;
+            }
         }
     }
 

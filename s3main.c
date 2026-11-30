@@ -3,7 +3,14 @@
 char *shell_path = NULL;                     
 
 int main(int argc, char *argv[]){
-    shell_path = argv[0];
+    char new_path[MAX_PROMPT_LEN-6];
+    if (realpath(argv[0], new_path) != NULL){
+        shell_path = new_path;
+    }
+    else{
+        shell_path = argv[0]; 
+        shell_path = argv[0];
+    }
 
     char line[MAX_LINE];
     char lwd[MAX_PROMPT_LEN-6];
