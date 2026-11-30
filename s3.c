@@ -276,6 +276,8 @@ int command_with_pipes(char line[]){
 }
 
 int split_pipe(char line[], char *commands[]){
+    return(split(line, '|', commands));
+    /* Earlier version from split without subshell
     int cmdsc = 0;
     char *token = strtok(line, "|");
     
@@ -287,6 +289,7 @@ int split_pipe(char line[], char *commands[]){
     
     commands[cmdsc] = NULL; ///array must be null terminated
     return cmdsc;
+    */
 }
 
 void connect_pipes(int read_in, int *next_pipe){
@@ -319,10 +322,13 @@ void launch_program_with_pipes(char *commands[], int cmdsc){
     char *args[MAX_ARGS];
     int end = 0; ///check if last command in pipeline
     for(int i = 0; i < cmdsc; i++){
-        parse_command(commands[i], args, &argsc);
-        if(argsc == 0){
-            perror("empty command in pipeline");
-            break;
+        int sub = is_subshell(commands[i]);
+        if(!sub){
+            parse_command(commands[i], args, &argsc);
+            if(argsc == 0){
+                perror("empty command in pipeline");
+                break;
+            }
         }
         if(i == cmdsc - 1){ ///Last cmd in array is NULL
             end = 1;
@@ -344,6 +350,14 @@ void launch_program_with_pipes(char *commands[], int cmdsc){
             }
             else{
                 connect_pipes(read_in, fd);
+            }
+
+            if (sub) {
+                char *subshell_line = open_subshell(commands[i]);
+                char *sub_args[] = {shell_path, subshell_line, NULL};
+                execvp(shell_path, sub_args);
+                perror("error starting subshell");
+                exit(1);
             }
 
             ///CHILD PROCESS cannot directly use launch functions
@@ -393,6 +407,7 @@ void launch_program_with_pipes(char *commands[], int cmdsc){
     }
 }
 
+//Redundant function, batching used even if not batched
 int is_batched_commands(char line[]){
     char *check = strchr(line, ';');
     if(check == NULL) return 0;
@@ -400,6 +415,8 @@ int is_batched_commands(char line[]){
 }
 
 int split_batches(char line[], char *commands[]){
+    return split(line, ';', commands);
+    /* Earlier version, now replaced with split from subshells
     int cmdsc = 0;
     char *token = strtok(line, ";");
     
@@ -411,6 +428,82 @@ int split_batches(char line[], char *commands[]){
     
     commands[cmdsc] = NULL; ///array must be null terminated
     return cmdsc;
+    */
+}
+
+///Runs one full command line
+///A line with no ';' is simply a batch of one command.
+void run_line(char line[], char lwd[]){
+    char *commands[MAX_CMDS];
+    int cmdsc = split_batches(line, commands);
+    launch_program_batched(commands, cmdsc, lwd);
+}
+
+int is_subshell(char piece[]){
+    ///some commands may also use '(' so cannot use strchr
+    while(*piece == ' '){
+        piece++;
+    }
+    if(piece[0] != '(') return 0;
+    else return 1;
+}
+
+int split(char line[], char separator, char *pieces[]){
+    int bracket = 0;
+    int piecesc = 0;
+    pieces[piecesc++] = line;
+    for(int i = 0; line[i] != '\0'; i++){
+        if(line[i] == '('){
+            bracket++;
+        }
+        else if(line[i] == ')'){
+            bracket--;
+        }
+        else if(line[i] == separator && bracket == 0){
+            line[i] = '\0';
+            if(piecesc < MAX_CMDS - 1){
+                pieces[piecesc++] = &line[i+1];
+            }
+        }
+    }
+
+    pieces[piecesc] = NULL;
+    return piecesc;
+}
+
+char *open_subshell(char piece[]){
+    while(*piece == ' '){
+        piece++;
+    }
+    piece++; ///OMIT '('
+
+    for (int i = 0; piece[i] != '\0'; i++) {
+        if (piece[i] == ')') {
+            piece[i] = '\0';
+            break;
+        }
+    }
+
+    return piece;
+}
+
+void launch_program_subshell(char piece[]){
+    if(!is_subshell(piece)){
+        return;
+    }
+    pid_t rc = fork();
+    if(rc < 0){
+        perror("error forking subshell");
+        return;
+    }
+    else if(rc == 0){
+        char *subshell_line = open_subshell(piece);
+        char *sub_args[] = {shell_path, subshell_line, NULL};
+        execvp(shell_path, sub_args);
+        perror("error starting subshell");
+        exit(1);
+    }
+    reap(); 
 }
 
 void launch_program_batched(char *commands[], int cmdsc, char lwd[]){
@@ -427,10 +520,13 @@ void launch_program_batched(char *commands[], int cmdsc, char lwd[]){
             parse_command(commands[i], args, &argsc);
             run_cd(args, argsc, lwd);
         }
-        else if(command_with_pipes(commands[i])){
+        else if (command_with_pipes(commands[i])){
             char *pipe_commands[MAX_CMDS];
             int pipesc = split_pipe(commands[i], pipe_commands);
             launch_program_with_pipes(pipe_commands, pipesc);
+        }
+        else if (is_subshell(commands[i])) {                 // (a ; b) on its own
+            launch_program_subshell(commands[i]);
         }
         else {
             if(command_with_redirection(commands[i])){

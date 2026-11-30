@@ -35,6 +35,8 @@ static inline void reap()
     wait(NULL);
 }
 
+extern char *shell_path;
+
 ///Shell I/O and related functions (add more as appropriate)
 void read_command_line(char line[], char lwd[]);
 void construct_shell_prompt(char shell_prompt[]);
@@ -71,4 +73,13 @@ void launch_program_with_pipes(char *commands[], int cmdsc);
 int is_batched_commands(char line[]);
 int split_batches(char line[], char *commands[]);
 void launch_program_batched(char *commands[], int cmdsc, char lwd[]);
+
+///subshell functions
+int is_subshell(char piece[]);
+int split(char line[], char separator, char *pieces[]);
+char *open_subshell(char piece[]);
+
+///top-level functions for shell / subshell implementation
+void run_line(char line[], char lwd[]);
+void launch_program_subshell(char piece[]);
 #endif
