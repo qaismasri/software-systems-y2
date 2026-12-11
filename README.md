@@ -13,7 +13,7 @@ Each folder has its own `README.md` explaining what was built and how it works. 
 
 ---
 
-# s3: the software systems shell
+# Assignment 1: the software systems shell (s3)
 
 **This submission is part of assignment 1: ELEC50014 Software Systems for Anay Gupta and Qais Masri**
 
