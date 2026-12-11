@@ -20,6 +20,7 @@ Linux only (we used WSL).
 SRC="allocator.c freelist.c slab.c"
 
 gcc -Wall -Wextra -pthread -DMEM_SIZE=1024 -I. $SRC tests/test.c -o basic
+gcc -Wall -Wextra -pthread -DMEM_SIZE=1024 -DSINGLE_HEAP -DFIRST_FIT -DNO_MERGE -I. $SRC tests/test.c -o basic_v1
 gcc -Wall -Wextra -pthread -I. $SRC tests/allocation_stress_test.c -o stress
 gcc -Wall -Wextra -pthread -I. $SRC tests/arena_stress_test.c -o stress_zones
 gcc -Wall -Wextra -pthread -I. $SRC tests/debug_test.c -o debug_test
@@ -38,11 +39,25 @@ gcc -O2 -pthread -I. $SRC tests/bench.c -o bench
 
 `-DMEM_SIZE=1024` does the same as setting `MEM_SIZE` to 1024 in `allocator.h`, as the spec asks. At 1 KB the TINY zone is too small for a slab page, so TINY uses a normal free list instead.
 
+**Earlier versions.** The flags rebuild each version from the spec out of the same code:
+
+| Version | Flags |
+|---|---|
+| Version 1 (Section 2) | `-DSINGLE_HEAP -DFIRST_FIT -DNO_MERGE` |
+| Version 2, best-fit only | `-DSINGLE_HEAP -DNO_MERGE` |
+| Version 2, best-fit and merge | `-DSINGLE_HEAP` |
+| Zones (Section 5) | none |
+
+The double-free check and the heap checker rely on the list being in address order, so use them with the default build, not with `-DNO_MERGE`.
+
 **Build flags:**
 
 | Flag | Default | Effect |
 |---|---|---|
 | `-DMEM_SIZE=n` | 10 MB | total heap size |
+| `-DSINGLE_HEAP` | off | one free list over the whole heap instead of three zones (Sections 2–4) |
+| `-DFIRST_FIT` | off | first-fit instead of best-fit |
+| `-DNO_MERGE` | off | no merging, and freed blocks go on the head of the list instead of in address order (Version 1) |
 | `-DNO_SLAB` | off | TINY uses a free list like the other zones |
 | `-DPOISON` | off | write-after-free detection (slow, debug only) |
 | `-DN_ARENAS=n` | 8 | how many arenas threads are spread over |
@@ -72,13 +87,9 @@ typedef struct __common_header_t {
 - `next` links free blocks together, and is `NULL` while the block is allocated.
 - On 64-bit the header is 16 bytes because of padding. The spare bytes are left unused, as the spec says.
 
-**smalloc** works in four steps:
-1. Pick the zone: TINY is up to 256 B including the header, SMALL up to 8 KB, MEDIUM anything bigger.
-2. Find the smallest free block that fits (best-fit).
-3. Split it if there's room for another block, otherwise hand out the whole block.
-4. If the zone can't fit the request, try the next bigger one. Return `NULL` only once MEDIUM has failed too.
+**smalloc** picks a zone by size (header included), takes the best-fit block and splits it if there's room. If that zone is full it tries the next bigger one, and returns `NULL` only once MEDIUM has failed too.
 
-**sfree** finds the zone from the address. It inserts the block into that zone's list in address order and merges it with its neighbours. Doing the next block first and then the previous one means a block freed between two free blocks joins all three into one. Keeping the list sorted is what makes this cheap: a block's neighbours in memory are also its neighbours in the list.
+**sfree** finds the zone from the address, inserts the block in address order and merges it with both neighbours. Because the list is sorted, a block's neighbours in memory are also its neighbours in the list, so merging is cheap.
 
 **Where we differ from the spec:**
 - The spec's struct says `struct common_header *next`, which isn't a type that exists. We point it at the struct's own name.
@@ -94,28 +105,37 @@ The stress test seeds its random sizes from the clock, so we give ranges over th
 
 ### Fit and merge (Sections 3 and 4)
 
-We measured these on our single-heap version during development, before adding zones:
+Built with `-DSINGLE_HEAP` and the other flags above, running the unchanged `allocation_stress_test.c`:
 
-| | First-fit, no merge | Best-fit, no merge | Best-fit, merge |
+| | Case 1: first-fit, no merge | Case 2: best-fit, no merge | Case 3: best-fit, merge |
 |---|---|---|---|
-| Successful requests | 21.4–21.6% | 74.5–75.7% | **100%** |
-| Requests before first failure | 872–947 | 2408–2996 | no failure |
-| BTF | 1.3–1.4 × | 3.7–4.4 × | - |
-| Free list length (final) | ~7500 | ~2800 | ~85 |
-| Fragmentation, 1 − L/F (final) | 0.9996 | 0.996 | 0.29–0.46 |
+| Flags | `-DSINGLE_HEAP -DFIRST_FIT -DNO_MERGE` | `-DSINGLE_HEAP -DNO_MERGE` | `-DSINGLE_HEAP` |
+| Successful requests | 21.2–21.6% | 74.5–77.0% | **100%** |
+| Requests before first failure | 817–947 | 2408–3327 | no failure |
+| BTF | 1.3–1.4 × | 3.7–4.9 × | - |
+| Free list length (final) | ~7500 | ~2600–3000 | ~85 |
+| Fragmentation, 1 − L/F (final) | 0.9996 | 0.996 | 0.23–0.46 |
 
-- **Without merging, the heap shatters.** About a quarter of the memory was still free at the first failure, but it was in thousands of small pieces, none big enough for a ~30 KB request.
-- **Best-fit lasts 3–4× longer than first-fit**, because it saves the big blocks for big requests.
-- **Merging fixes it.** Freed blocks join back up with their neighbours, so the list stays under about 100 blocks. With merging on, first-fit also reached 100%.
+- Without merging, about a quarter of the memory was still free at the first failure, but it was split into thousands of small pieces and none of them could fit a ~30 KB request.
+- Best-fit lasts 3–4× longer than first-fit, because it saves the big blocks for big requests.
+- With merging, freed blocks join back up with their neighbours and the list stays under about 100 blocks. First-fit also reached 100% once merging was on.
+
+Where a freed block goes in the list matters more than we expected. When we first added `-DNO_MERGE` it still inserted in address order, and first-fit with no merging succeeded on about 50% of requests instead of 21%. Address order makes first-fit use the low end of the heap first, which leaves big blocks free at the top. Inserting at the head, as in Version 1, puts the most recently freed (often small) blocks first, so first-fit keeps splitting them.
 
 Our best-fit, no-merge numbers are better than the spec's Figure 6 (22.6% success, BTF 2.31), though the pattern is the same. Most likely it comes down to details the spec leaves open, such as when to split a block.
 
-**Case 4 (the tipping point).** We raised `LIVE`, the number of blocks held at once:
+**Case 4 (the tipping point).** We raised `LIVE`, the number of blocks held at once. This is the one place we edited a copy of the stress test rather than the original:
+
+```
+sed 's/^#define LIVE .*/#define LIVE 600/' tests/allocation_stress_test.c > live_test.c
+gcc -pthread -DSINGLE_HEAP -I. $SRC live_test.c -o case4
+```
+
 - up to 560: no failures
 - 600: the first failures appear, at 95–96% utilisation
 - 640 and above: it fails early, at 100% utilisation
 
-The average request is 16 KB, so 580–600 live blocks is about 9.1–9.4 MB of the 10 MB heap. At that point the heap really is full, not fragmented.
+The average request is 16 KB, so 580–600 live blocks is about 9.1–9.4 MB of the 10 MB heap. So at this point the heap has actually run out of space, and fragmentation isn't the cause.
 
 ### Size-class zones (Section 5)
 
@@ -134,9 +154,9 @@ Three zones (default build, three runs) compared with the single heap:
 | Fragmentation, overall (final) | 0.29–0.46 | 0.37–0.38 |
 | Fragmentation, overall (max) | | 0.575 |
 
-Fragmentation for each zone at the end of a typical run: TINY 0.996, SMALL 0.03, MEDIUM 0.87. The free list length for the zones counts each slab page with free slots as one block. That's 252 of the ~375. With `-DNO_SLAB` the length is 116–126, and the other numbers are the same. TINY's fragmentation figure doesn't mean much for a slab (see Extension 1).
+Fragmentation for each zone at the end of a run: TINY 0.996, SMALL 0.03–0.04, MEDIUM 0.87–0.94. The free list length for the zones counts each slab page with free slots as one block. That's 252 of the ~375. With `-DNO_SLAB` the length is 116–126, and the other numbers are the same. TINY's fragmentation figure doesn't mean much for a slab (see Extension 1).
 
-The zones do worse on this test because of the request mix, not the code:
+The zones do worse here mainly because of the test's request mix:
 - Sizes are uniform up to 32 KB, so 75% of requests (94% of the bytes) are over 8 KB, and all of them go to MEDIUM's 6 MB.
 - TINY and SMALL stay mostly empty, and requests only ever move up a zone, so that 3.5 MB is never used.
 - The overall fragmentation figure hides this, because L is the big empty block in SMALL, which MEDIUM requests can't use.
@@ -158,10 +178,10 @@ From `bench.c` (2 million operations, 256 blocks live):
 | Mixed requests (1 B–32 KB) | 410–416 ns | 395–407 ns |
 | TINY memory per byte requested | 1.37 | 1.13 |
 
-- **Speed:** small allocations are about 5× faster.
-- **Memory:** rounding up to the next slot size wastes more than a header does. A 17-byte request, for example, takes a 32-byte slot. More slot sizes would cut this down, which is what jemalloc does.
-- **Stress test:** no change, because fewer than 1% of its requests are small enough for TINY.
-- **Misleading fragmentation figure:** the stress test reports TINY's fragmentation as about 0.996 with the slab on. That's because L is at most one 4 KB page. It doesn't mean anything for a slab, since any free slot can serve any request of its size.
+- Small allocations are about 5× faster.
+- On memory, rounding up to the next slot size wastes more than a header does. A 17-byte request, for example, takes a 32-byte slot. More slot sizes would cut this down, which is what jemalloc does.
+- The stress test results don't change, because fewer than 1% of its requests are small enough for TINY.
+- The stress test reports TINY's fragmentation as about 0.996 with the slab on. That's because L is at most one 4 KB page. It doesn't mean anything for a slab, since any free slot can serve any request of its size.
 
 ## Extension 2: thread safety with several arenas
 
@@ -182,28 +202,21 @@ Millions of operations per second (500k operations per thread):
 | 4 | 0.9 | 4.8 | 4.7 |
 | 8 | 0.45 | 2.4 | **5.0** |
 
-- **With one shared lock, adding threads makes it slower.** The threads queue for the lock, and they all share the same lists, which grow longer.
-- **With one arena per thread, it scales to about 2.4× by 4–8 threads.** This is why the default is 8 arenas.
+- With one shared lock, adding threads makes it slower: the threads queue for the lock, and they all share the same lists, which grow longer.
+- With one arena per thread it scales to about 2.4× by 4–8 threads, which is why the default is 8 arenas.
 
 ## Extension 3: debugging and memory safety
 
 Before this extension, a double free made the program **hang forever**. The sorted insert found the block already in the list and set `a->next = a`.
 
-- **Bad frees:** a pointer outside every zone is an invalid free, for example a stack variable or a pointer from the real `malloc`. Inside a free-list zone, `sfree` walks the sorted free list to where the block belongs, which the sorted insert has to do anyway. If the pointer lands on or inside a free block, it's a double free. Otherwise it steps block by block from the previous free block, which works because blocks sit end to end, and checks that it lands exactly on a header. If it doesn't, the pointer is into the middle of a block, so it's an invalid free. In the slab, a slot whose bit is already clear is a double free. Either way it prints a warning and does nothing.
-- **Write after free (`-DPOISON`):** freed memory is filled with `0xDD`. When it's handed out again, `smalloc` checks the pattern is still there, and prints a warning if something wrote to it.
-- **Leak report:** `allocator_debug_report()` prints how many blocks are still allocated and lists them. It also prints how many bad frees were caught. It finds the blocks by walking each zone, which works because blocks sit end to end.
-- **Heap checker:** `allocator_check_heap()` checks that:
-  - the blocks exactly fill each zone;
-  - no block runs past the end of its zone;
-  - no two free blocks sit next to each other unmerged;
-  - each list is sorted, has no loops, and every entry starts a block;
-  - the slab's counts match its bitmaps.
-
-  The debug, thread and bench tests all call it at the end.
+- Bad frees: a pointer outside every zone, or one that doesn't land exactly on a block header, is an invalid free. One that lands on a free block, or a slab slot whose bit is already clear, is a double free. Either way `sfree` prints a warning and ignores it.
+- Write after free (`-DPOISON`): freed memory is filled with `0xDD`, and `smalloc` warns if the pattern has changed when the block is handed out again.
+- `allocator_debug_report()` lists the blocks still allocated and counts the bad frees caught.
+- `allocator_check_heap()` walks every zone and checks that blocks fill it exactly, lists are sorted with no loops, no two free neighbours are left unmerged, and the slab counts match its bitmaps. The debug, thread and bench tests all call it at the end.
 
 `debug_test.c` tries every kind of bad free, including a double free after a merge. It checks that no block is ever handed out twice, then expects 4 blocks still allocated, 3 double frees and 4 invalid frees. The report matches exactly.
 
-**Cost:**
+On cost:
 - The bad-free checks need no extra memory. Most of their work is the free-list walk that the sorted insert does anyway.
 - `-DPOISON` is about 14× slower for mixed sizes, because it writes and then reads every freed byte. That's why it's off by default.
 

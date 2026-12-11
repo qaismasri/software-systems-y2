@@ -29,6 +29,20 @@ common_header_t *fl_find_best_fit(common_header_t *head, size_t size, common_hea
     return best;
 }
 
+common_header_t *fl_find_first_fit(common_header_t *head, size_t size, common_header_t **prev_out)
+{
+    common_header_t *prev = NULL;
+    common_header_t *curr = head;
+
+    while (curr != NULL && (size_t)curr->size < size) {
+        prev = curr;
+        curr = curr->next;
+    }
+
+    *prev_out = prev;
+    return curr;
+}
+
 void fl_take(common_header_t **head, common_header_t *node, common_header_t *prev, size_t size)
 {
     size_t hdr = sizeof(common_header_t);

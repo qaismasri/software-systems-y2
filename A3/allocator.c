@@ -15,6 +15,24 @@
 #define USE_SLAB 0
 #else
 #define USE_SLAB 1
+#endif  
+
+#ifdef SINGLE_HEAP
+#define USE_ZONES 0
+#else
+#define USE_ZONES 1
+#endif
+
+#ifdef NO_MERGE
+#define USE_MERGE 0
+#else
+#define USE_MERGE 1
+#endif
+
+#ifdef FIRST_FIT
+#define fl_find_fit fl_find_first_fit
+#else
+#define fl_find_fit fl_find_best_fit
 #endif
 
 #define HDR sizeof(common_header_t)
@@ -59,7 +77,11 @@ void *get_mem_block(void *addr, size_t mem_size)
 
 static void init_arenas(void)
 {
+#if USE_ZONES
     size_t sizes[N_ZONES] = {MEM_SIZE / 10, 3 * (MEM_SIZE / 10), MEM_SIZE - 4 * (MEM_SIZE / 10)};
+#else
+    size_t sizes[N_ZONES] = {0, 0, MEM_SIZE};
+#endif
 
     for (int a = 0; a < N_ARENAS; a++) {
         pthread_mutex_init(&arenas[a].lock, NULL);
@@ -108,6 +130,8 @@ static int pick_zone(size_t num_bytes)
 {
     size_t total = num_bytes + HDR;
 
+    if (!USE_ZONES)
+        return MEDIUM;
     if (total <= TINY_MAX)
         return TINY;
     if (total <= SMALL_MAX)
@@ -148,7 +172,7 @@ static void *zone_alloc(arena_t *a, zone_t *z, size_t num_bytes)
     }
 
     common_header_t *prev;
-    common_header_t *block = fl_find_best_fit(z->head, num_bytes, &prev);
+    common_header_t *block = fl_find_fit(z->head, num_bytes, &prev);
     if (block == NULL)
         return NULL;
 
@@ -252,8 +276,12 @@ static void list_release(arena_t *a, zone_t *z, void *mem_ptr)
     a->live_bytes -= (size_t)header->size;
     poison_fill(mem_ptr, (size_t)header->size);
 
-    fl_insert_after(&z->head, prev, header);
-    merge(header, prev);
+    if (USE_MERGE) {
+        fl_insert_after(&z->head, prev, header);
+        merge(header, prev);
+    } else {
+        fl_insert_after(&z->head, NULL, header);
+    }
 }
 
 static int find_zone(void *ptr, arena_t **a_out, zone_t **z_out)
@@ -372,7 +400,10 @@ void allocator_list_dump(void)
             printf("\n Arena %d:", a);
         for (int z = 0; z < N_ZONES; z++) {
             zone_t *zn = &arenas[a].zones[z];
-            printf("\n  %-6s: ", zone_names[z]);
+            if (zn->size == 0)
+                continue;
+            if (USE_ZONES)
+                printf("\n  %-6s: ", zone_names[z]);
             if (atomic_load(&zn->base) == NULL)
                 printf("(not used yet)\n");
             else if (zn->is_slab)
