@@ -19,22 +19,22 @@ Linux only (we used WSL).
 ```
 SRC="allocator.c freelist.c slab.c"
 
-gcc -Wall -Wextra -pthread -DMEM_SIZE=1024 $SRC test.c -o basic
-gcc -Wall -Wextra -pthread $SRC allocation_stress_test.c -o stress
-gcc -Wall -Wextra -pthread $SRC arena_stress_test.c -o stress_zones
-gcc -Wall -Wextra -pthread $SRC debug_test.c -o debug_test
-gcc -O2 -pthread $SRC thread_test.c -o thread_test
-gcc -O2 -pthread $SRC bench.c -o bench
+gcc -Wall -Wextra -pthread -DMEM_SIZE=1024 -I. $SRC tests/test.c -o basic
+gcc -Wall -Wextra -pthread -I. $SRC tests/allocation_stress_test.c -o stress
+gcc -Wall -Wextra -pthread -I. $SRC tests/arena_stress_test.c -o stress_zones
+gcc -Wall -Wextra -pthread -I. $SRC tests/debug_test.c -o debug_test
+gcc -O2 -pthread -I. $SRC tests/thread_test.c -o thread_test
+gcc -O2 -pthread -I. $SRC tests/bench.c -o bench
 ```
 
 | Test | What it does |
 |---|---|
-| `test.c` | the spec's basic test (1 KB heap) |
-| `allocation_stress_test.c` | the spec's stress test, unchanged |
-| `arena_stress_test.c` | the same stress test, plus fragmentation for each zone (asked for in Section 5) |
-| `debug_test.c` | deliberately bad frees; checks they're caught and the heap survives |
-| `thread_test.c` | several threads allocating and freeing at once (`./thread_test 8 500000` runs 8 threads, 500k operations each) |
-| `bench.c` | timings, and the memory used by small blocks |
+| `tests/test.c` | the spec's basic test (1 KB heap) |
+| `tests/allocation_stress_test.c` | the spec's stress test, unchanged |
+| `tests/arena_stress_test.c` | the same stress test, plus fragmentation for each zone (asked for in Section 5) |
+| `tests/debug_test.c` | deliberately bad frees; checks they're caught and the heap survives |
+| `tests/thread_test.c` | several threads allocating and freeing at once (`./thread_test 8 500000` runs 8 threads, 500k operations each) |
+| `tests/bench.c` | timings, and the memory used by small blocks |
 
 `-DMEM_SIZE=1024` does the same as setting `MEM_SIZE` to 1024 in `allocator.h`, as the spec asks. At 1 KB the TINY zone is too small for a slab page, so TINY uses a normal free list instead.
 
