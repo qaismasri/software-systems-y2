@@ -1,5 +1,7 @@
 # Assignment 3: smalloc and sfree
 
+** This submission is part of assignment 3: ELEC50014 Software Systems for Anay Gupta and Qais Masri**
+
 Our own `malloc` and `free` for ELEC50014. Memory comes from the OS with `mmap` and is managed with free lists.
 
 **Core features:**
