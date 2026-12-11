@@ -12,6 +12,7 @@ typedef struct __common_header_t {
 
 void init_free_list(common_header_t **head, void *mem, size_t mem_size);
 
+common_header_t *fl_find_first_fit(common_header_t *head, size_t size, common_header_t **prev_out);
 common_header_t *fl_find_best_fit(common_header_t *head, size_t size, common_header_t **prev_out);
 void fl_take(common_header_t **head, common_header_t *node, common_header_t *prev, size_t size);
 void fl_insert_after(common_header_t **head, common_header_t *prev, common_header_t *node);
