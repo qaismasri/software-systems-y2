@@ -1,9 +1,5 @@
 #include "s3.h"
 
-/* =====================================================================
- *  Global shell state
- * ===================================================================== */
-
 int last_status = 0;                    ///exit status of the last command ($?)
 
 static int   interactive = 0;           ///1 = top-level shell reading from a terminal
@@ -26,9 +22,7 @@ static const char *builtin_names[] = {
 static void load_history(void);
 
 
-/* =====================================================================
- *  Start-up and shutdown
- * ===================================================================== */
+///Start up and Shut down
 
 ///Sets up the shell. Job control, the line editor and the history file are
 ///only used by the top-level shell on a terminal: a subshell, or a shell whose
@@ -90,9 +84,7 @@ void exit_shell(int code){
 }
 
 
-/* =====================================================================
- *  Prompt
- * ===================================================================== */
+///Prompt functions
 
 ///Appends text to the prompt without going past the end of the buffer
 static void prompt_append(char prompt[], size_t *len, const char text[]){
@@ -224,9 +216,7 @@ void read_command_line(char line[], char lwd[]){
 }
 
 
-/* =====================================================================
- *  Line editor: arrow keys, history browsing, tab completion
- * ===================================================================== */
+///Line editor functions
 
 ///Raw mode: we get every key press straight away, and nothing is echoed,
 ///so the shell can handle arrows, Tab, Ctrl+C etc. itself.
@@ -565,9 +555,7 @@ int read_line_interactive(const char prompt[], char buf[], int size){
 }
 
 
-/* =====================================================================
- *  Parsing a command: quotes, $VARs, ~, wildcards and redirections
- * ===================================================================== */
+///Parse command functions
 
 ///Adds one character to the current word. 'pat' builds a second copy of the
 ///word for glob(): characters that were quoted get a backslash in front of
@@ -846,9 +834,7 @@ int parse_command(const char line[], Command *cmd){
 }
 
 
-/* =====================================================================
- *  Splitting a line: ;  &  &&  ||  |   (outside brackets and quotes)
- * ===================================================================== */
+///Splitting functions (with extensions)
 
 ///Moves past a quoted section starting at line[i]; returns the index of the
 ///closing quote (or of the final '\0' if it never closes).
@@ -1023,9 +1009,7 @@ char *open_subshell(char piece[], char **rest){
 }
 
 
-/* =====================================================================
- *  Running a line:  ;  &  →  && ||  →  |  →  one command
- * ===================================================================== */
+///Run line
 
 ///Runs one full command line. A line with no ';' is simply a batch of one.
 void run_line(char line[], char lwd[]){
@@ -1147,9 +1131,7 @@ void run_command(char piece[], int background, char lwd[]){
 }
 
 
-/* =====================================================================
- *  Launching processes
- * ===================================================================== */
+///Launch program functions
 
 void connect_pipes(int read_in, int *next_pipe){
     ///STEP 1: if not the first command, read from the previous pipe
@@ -1361,9 +1343,7 @@ void launch_program_with_pipes(char *commands[], int cmdsc, int background, cons
 }
 
 
-/* =====================================================================
- *  Job control
- * ===================================================================== */
+///Job control functions
 
 ///Lowest job number not in use
 static int next_job_id(void){
@@ -1554,9 +1534,7 @@ static Job *find_job(Command *cmd){
 }
 
 
-/* =====================================================================
- *  History
- * ===================================================================== */
+///History functions
 
 ///Adds a line to the in-memory list (dropping the oldest when full)
 static void remember(const char line[]){
